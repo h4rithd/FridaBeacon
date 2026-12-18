@@ -38,9 +38,9 @@ with tempfile.TemporaryDirectory(prefix="fridabeacon-dex-") as temporary:
         env=environment,
     )
     subprocess.run(
-        [str(BUILD_TOOLS / "d8"), "--min-api", "21", "--output",
+        [str(BUILD_TOOLS / "d8"), "--min-api", "21", "--lib", str(PLATFORMS / "android.jar"), "--output",
          str(ROOT / "module/fetcher.jar"),
-         str(classes / "com/h4rithd/fridabeacon/Fetcher.class")],
+         *sorted(str(path) for path in (classes / "com/h4rithd/fridabeacon").glob("*.class"))],
         check=True,
         env=environment,
     )

@@ -7,7 +7,7 @@ It works with Android ARM, ARM64, x86, and x86_64 devices and emulators.
 Developed by **Harith Dilshan** ([h4rithd.com](https://h4rithd.com)).
 FridaBeacon is independent of the Frida and Magisk projects.
 
-**[Download FridaBeacon v1.0](https://github.com/h4rithd/FridaBeacon/releases/tag/v1.0)**
+**[Download FridaBeacon v1.1](https://github.com/h4rithd/FridaBeacon/releases/tag/v1.1)**
 · [Installation](#installation) · [Controls](#controls-and-status)
 · [Troubleshooting](#troubleshooting)
 
@@ -28,8 +28,8 @@ architecture. Its Android HTTPS helper needs no `curl`, Termux, or other module.
 
 ## Installation
 
-1. Download **`FridaBeacon-v1.0.zip`** from the
-   [v1.0 release](https://github.com/h4rithd/FridaBeacon/releases/tag/v1.0).
+1. Download **`FridaBeacon-v1.1.zip`** from the
+   [v1.1 release](https://github.com/h4rithd/FridaBeacon/releases/tag/v1.1).
 2. Keep the Android device or emulator connected to the internet. In Magisk,
    open **Modules → Install from storage**, select the ZIP, and wait for the
    official Frida download and SHA-256 verification to finish.
@@ -87,7 +87,7 @@ mistook a running server for a stopped one. The v1.0 initial release resolves
 the module path before checking the process. Start and stop were verified by
 tapping **Action in Magisk**, then checking the server and status dot.
 
-If you installed an early test ZIP, install the v1.0 release ZIP over it and
+If you installed an early test ZIP, install the latest release ZIP over it and
 reboot. If you also installed a separate earlier Frida boot module, remove or
 disable that module first so both services do not compete for port `27042`.
 
@@ -96,10 +96,35 @@ disable that module first so both services do not compete for port `27042`.
 | Symptom | Check |
 | --- | --- |
 | Installation cannot download Frida | Confirm internet access to GitHub on the Android device, then retry installation. |
+| `TLS certificate rejected` or `Trust anchor for certification path not found` | Traffic is being intercepted (Burp, mitmproxy, a corporate proxy). See [Intercepting proxies](#intercepting-proxies-and-custom-cas). |
 | Action opens but Frida does not start | Read the Action console error. A manual server may already be using port `27042`. |
 | Card dot looks unchanged | Close the Action console, then reopen or refresh the Modules screen. Check the root-shell `status` command for the live state. |
 | No Action button appears | Use the root-shell `start` and `stop` commands above; Action support depends on the Magisk app. |
 | Host cannot connect | Check that status says `RUNNING`, then run the `adb forward` and `frida-ps` commands above. |
+
+## Intercepting proxies and custom CAs
+
+Pentest devices often route traffic through Burp Suite or another intercepting
+proxy that signs TLS with its own CA. Since v1.1 the downloader trusts every CA
+installed on the device, not only the platform default store:
+
+- System and APEX stores (`/system/etc/security/cacerts`,
+  `/apex/com.android.conscrypt/cacerts`)
+- User-installed CAs for every Android user (`/data/misc/user/*/cacerts-added`)
+- CAs shipped by enabled Magisk modules (`/data/adb/modules/*/system/etc/security/cacerts`)
+
+Install your proxy CA in any of those places and retry the installation. The
+SHA-256 check against GitHub's published digest still applies.
+
+If the CA cannot be installed on the device, you can turn off TLS certificate
+verification for FridaBeacon's downloads only. This also removes the guarantee
+that the digest came from GitHub, so delete the file again afterwards:
+
+```sh
+adb shell su -c 'touch /data/adb/fridabeacon-insecure-tls'
+# install the module or run frida-ctl.sh update, then:
+adb shell su -c 'rm /data/adb/fridabeacon-insecure-tls'
+```
 
 ## Build from source
 
@@ -109,7 +134,7 @@ The module ZIP builder needs Python 3:
 python3 build.py
 ```
 
-It creates `dist/FridaBeacon-v1.0.zip`. Set `FRIDABEACON_OUTPUT_DIR` to choose
+It creates `dist/FridaBeacon-v<version>.zip`. Set `FRIDABEACON_OUTPUT_DIR` to choose
 a different output folder. The ZIP has no architecture-specific server binary;
 installation fetches the latest official release on the device.
 
@@ -130,4 +155,4 @@ Frida undetectable. Use Frida only on systems you own or are authorized to test.
 
 FridaBeacon's source is under the [MIT license](LICENSE). The downloaded Frida
 server remains under [Frida's license](https://github.com/frida/frida/blob/main/COPYING).
-See [CHANGELOG.md](CHANGELOG.md) for the initial-release feature list.
+See [CHANGELOG.md](CHANGELOG.md) for release history.

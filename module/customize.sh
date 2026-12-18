@@ -3,7 +3,7 @@ ui_print "========================================"
 ui_print "             FRIDA BEACON"
 ui_print "        Magisk Frida server manager"
 ui_print "  by Harith Dilshan (h4rithd.com)"
-ui_print "         v1.0 | Initial Release"
+ui_print "         v1.1 | Proxy CA support"
 ui_print "========================================"
 
 case "$ARCH" in
