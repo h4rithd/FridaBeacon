@@ -12,6 +12,14 @@ echo "$binary_name" | grep -Eq '^svc_[0-9a-f]{16}$' || {
 BIN="$MODDIR/bin/$binary_name"
 [ -f "$BIN" ] || { echo "FridaBeacon executable is missing" >&2; exit 1; }
 
+# Android's global proxy (adb shell settings put global http_proxy HOST:PORT),
+# so downloads follow the same route as apps under test.
+device_proxy() {
+  value=$(settings get global http_proxy 2>/dev/null)
+  case "$value" in ""|null|*:0) return 1 ;; esac
+  echo "$value" | grep -Eq '^[A-Za-z0-9.-]+:[0-9]{1,5}$' && echo "$value"
+}
+
 running_pid() {
   for pid in $(pidof "$binary_name" 2>/dev/null); do
     [ "$(readlink "/proc/$pid/exe" 2>/dev/null)" = "$BIN" ] && {
@@ -93,8 +101,15 @@ stop() {
 update() {
   arch=$(cat "$STATE/arch" 2>/dev/null)
   case "$arch" in arm|arm64|x86|x86_64) ;; *) echo "Unsupported architecture" >&2; return 1 ;; esac
+  FRIDABEACON_PROXY=$(device_proxy)
+  export FRIDABEACON_PROXY
   echo "Checking the latest official Frida release..."
-  metadata=$(CLASSPATH="$MODDIR/fetcher.jar" /system/bin/app_process /system/bin "$FETCHER" metadata "$arch") || return 1
+  metadata=$(CLASSPATH="$MODDIR/fetcher.jar" /system/bin/app_process /system/bin "$FETCHER" metadata "$arch")
+  result=$?
+  if [ "$result" -eq 3 ]; then
+    echo "To update without TLS verification: touch /data/adb/fridabeacon-insecure-tls, rerun update, then delete it" >&2
+  fi
+  [ "$result" -eq 0 ] || return 1
   set -- $metadata
   [ "$#" -eq 2 ] || { echo "Invalid release metadata" >&2; return 1; }
   latest_version=$1

@@ -7,7 +7,7 @@ It works with Android ARM, ARM64, x86, and x86_64 devices and emulators.
 Developed by **Harith Dilshan** ([h4rithd.com](https://h4rithd.com)).
 FridaBeacon is independent of the Frida and Magisk projects.
 
-**[Download FridaBeacon v1.1](https://github.com/h4rithd/FridaBeacon/releases/tag/v1.1)**
+**[Download FridaBeacon v1.2](https://github.com/h4rithd/FridaBeacon/releases/tag/v1.2)**
 · [Installation](#installation) · [Controls](#controls-and-status)
 · [Troubleshooting](#troubleshooting)
 
@@ -28,8 +28,8 @@ architecture. Its Android HTTPS helper needs no `curl`, Termux, or other module.
 
 ## Installation
 
-1. Download **`FridaBeacon-v1.1.zip`** from the
-   [v1.1 release](https://github.com/h4rithd/FridaBeacon/releases/tag/v1.1).
+1. Download **`FridaBeacon-v1.2.zip`** from the
+   [v1.2 release](https://github.com/h4rithd/FridaBeacon/releases/tag/v1.2).
 2. Keep the Android device or emulator connected to the internet. In Magisk,
    open **Modules → Install from storage**, select the ZIP, and wait for the
    official Frida download and SHA-256 verification to finish.
@@ -116,9 +116,22 @@ installed on the device, not only the platform default store:
 Install your proxy CA in any of those places and retry the installation. The
 SHA-256 check against GitHub's published digest still applies.
 
-If the CA cannot be installed on the device, you can turn off TLS certificate
-verification for FridaBeacon's downloads only. This also removes the guarantee
-that the digest came from GitHub, so delete the file again afterwards:
+If Android has a global proxy set (`adb shell settings put global http_proxy
+HOST:PORT`), FridaBeacon downloads through it, so it follows the same route as
+the apps you test. If that proxy is unreachable it connects directly.
+
+When a certificate is still rejected, the installer prints the issuer of the
+certificate it received and asks:
+
+- **Volume Up**: continue without TLS verification, for this install only.
+- **Volume Down**, or no answer within 20 seconds: abort.
+
+On an emulator, use the volume buttons on its side toolbar. Skipping
+verification also removes the guarantee that the digest came from GitHub, so
+use it only on networks you control.
+
+For `frida-ctl.sh update`, which cannot prompt, use the switch file and delete
+it afterwards:
 
 ```sh
 adb shell su -c 'touch /data/adb/fridabeacon-insecure-tls'

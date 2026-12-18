@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.2 - Install-time TLS override
+
+- When a TLS certificate is rejected, the installer shows the presented issuer and asks: Volume Up continues without TLS verification for this install only, Volume Down (or 20 seconds without an answer) aborts.
+- Downloads follow Android's global HTTP proxy (`settings global http_proxy`) when set, falling back to a direct connection if it is unreachable.
+- TLS error messages show the issuer and the number of device CAs loaded.
+
 ## 1.1 - Proxy CA support
 
 - Fix the Frida download failing with `Trust anchor for certification path not found` on devices whose traffic goes through an intercepting proxy (Burp Suite, mitmproxy) with a custom CA.

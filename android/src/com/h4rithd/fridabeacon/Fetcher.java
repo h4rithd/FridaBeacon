@@ -5,7 +5,12 @@ import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.InputStream;
+import java.net.ConnectException;
 import java.net.HttpURLConnection;
+import java.net.InetSocketAddress;
+import java.net.NoRouteToHostException;
+import java.net.Proxy;
+import java.net.UnknownHostException;
 import java.net.URL;
 import java.security.KeyStore;
 import java.security.MessageDigest;
@@ -30,11 +35,32 @@ import org.json.JSONObject;
 /** HTTPS downloader used by the module on Android without a curl dependency. */
 public final class Fetcher {
     private static final String API = "https://api.github.com/repos/frida/frida/releases/latest";
-    private static final String USER_AGENT = "FridaBeacon/1.1";
+    private static final String USER_AGENT = "FridaBeacon/1.2";
     /** Opt-in switch for interception setups whose CA is not installed anywhere on the device. */
     private static final File INSECURE_FLAG = new File("/data/adb/fridabeacon-insecure-tls");
+    /** Exit status that tells the shell scripts a TLS certificate was rejected. */
+    private static final int EXIT_TLS = 3;
     private static SSLSocketFactory socketFactory;
     private static boolean insecure;
+    private static int deviceAuthorityCount;
+    private static X509Certificate[] presentedChain;
+    private static Proxy proxy = Proxy.NO_PROXY;
+    private static boolean proxyFailed;
+
+    /** Uses FRIDABEACON_PROXY (host:port, normally Android's global http_proxy) when set. */
+    private static void configureProxy() {
+        String value = System.getenv("FRIDABEACON_PROXY");
+        if (value == null || !value.matches("[A-Za-z0-9.\\-]+:[0-9]{1,5}")) {
+            return;
+        }
+        int split = value.lastIndexOf(':');
+        int port = Integer.parseInt(value.substring(split + 1));
+        if (port < 1 || port > 65535) {
+            return;
+        }
+        proxy = new Proxy(Proxy.Type.HTTP, InetSocketAddress.createUnresolved(value.substring(0, split), port));
+        System.err.println("FridaBeacon: using device proxy " + value);
+    }
 
     /** Every CA the device trusts, in any store, so intercepting proxies such as Burp work. */
     private static final String[] CA_DIRECTORIES = {
@@ -104,6 +130,7 @@ public final class Fetcher {
         for (X509Certificate certificate : deviceAuthorities()) {
             store.setCertificateEntry("ca" + index++, certificate);
         }
+        deviceAuthorityCount = index;
         TrustManagerFactory factory = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm());
         factory.init(store);
         for (TrustManager manager : factory.getTrustManagers()) {
@@ -126,9 +153,9 @@ public final class Fetcher {
             System.err.println("FridaBeacon: device CA stores unavailable: " + error.getMessage());
         }
         final X509TrustManager extra = device;
-        insecure = INSECURE_FLAG.exists();
+        insecure = INSECURE_FLAG.exists() || "1".equals(System.getenv("FRIDABEACON_INSECURE_TLS"));
         if (insecure) {
-            System.err.println("FridaBeacon: WARNING " + INSECURE_FLAG + " exists; TLS certificates are NOT verified");
+            System.err.println("FridaBeacon: WARNING TLS certificates are NOT verified");
         }
         X509TrustManager combined = new X509TrustManager() {
             @Override
@@ -138,6 +165,7 @@ public final class Fetcher {
 
             @Override
             public void checkServerTrusted(X509Certificate[] chain, String type) throws CertificateException {
+                presentedChain = chain;
                 if (insecure) {
                     return;
                 }
@@ -166,12 +194,35 @@ public final class Fetcher {
         return open(address, 0);
     }
 
+    private static String describeRejection(String host) {
+        StringBuilder message = new StringBuilder("TLS certificate rejected for " + host);
+        if (presentedChain != null && presentedChain.length > 0) {
+            X509Certificate last = presentedChain[presentedChain.length - 1];
+            message.append("\n  presented issuer: ").append(last.getIssuerX500Principal().getName());
+        }
+        message.append("\n  device CAs loaded: ").append(deviceAuthorityCount);
+        message.append("\n  Install that CA on the device, or allow unverified TLS");
+        return message.toString();
+    }
+
     private static HttpsURLConnection open(String address, int redirects) throws Exception {
         URL url = new URL(address);
         if (!"https".equals(url.getProtocol())) {
             throw new IllegalArgumentException("HTTPS is required");
         }
-        HttpURLConnection connection = (HttpURLConnection) url.openConnection();
+        if (proxy != Proxy.NO_PROXY && !proxyFailed) {
+            try {
+                return connect(url, proxy, redirects);
+            } catch (ConnectException | NoRouteToHostException | UnknownHostException error) {
+                proxyFailed = true;
+                System.err.println("FridaBeacon: device proxy unreachable, connecting directly");
+            }
+        }
+        return connect(url, Proxy.NO_PROXY, redirects);
+    }
+
+    private static HttpsURLConnection connect(URL url, Proxy route, int redirects) throws Exception {
+        HttpURLConnection connection = (HttpURLConnection) url.openConnection(route);
         if (!(connection instanceof HttpsURLConnection)) {
             throw new IllegalArgumentException("HTTPS connection is required");
         }
@@ -195,9 +246,7 @@ public final class Fetcher {
         try {
             status = secure.getResponseCode();
         } catch (SSLHandshakeException error) {
-            throw new IllegalStateException("TLS certificate rejected for " + url.getHost()
-                    + " (" + error.getMessage() + "). Install your proxy CA on the device, or create "
-                    + INSECURE_FLAG + " to skip TLS verification", error);
+            throw new TlsRejected(describeRejection(url.getHost()));
         }
         if (status == 301 || status == 302 || status == 303 || status == 307 || status == 308) {
             String location = secure.getHeaderField("Location");
@@ -287,7 +336,14 @@ public final class Fetcher {
         System.out.println("Verified " + asset);
     }
 
+    private static final class TlsRejected extends Exception {
+        TlsRejected(String message) {
+            super(message);
+        }
+    }
+
     public static void main(String[] args) {
+        configureProxy();
         try {
             if (args.length < 2 || !args[1].matches("arm|arm64|x86|x86_64")) {
                 throw new IllegalArgumentException("Usage: Fetcher metadata ARCH | fetch ARCH VERSION SHA256 OUTPUT");
@@ -299,6 +355,9 @@ public final class Fetcher {
             } else {
                 throw new IllegalArgumentException("Invalid arguments");
             }
+        } catch (TlsRejected error) {
+            System.err.println("FridaBeacon: " + error.getMessage());
+            System.exit(EXIT_TLS);
         } catch (Exception error) {
             System.err.println("FridaBeacon: " + error.getMessage());
             System.exit(1);
